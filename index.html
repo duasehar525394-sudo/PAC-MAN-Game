@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pac-Man Arcade</title>
+
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: #080817;
+        color: white;
+        font-family: Arial, sans-serif;
+        text-align: center;
+      }
+
+      h1 {
+        color: #ffe600;
+        font-size: 42px;
+        letter-spacing: 7px;
+        margin: 20px 0;
+        text-shadow: 0 0 15px #ffe600;
+      }
+
+      .game {
+        width: min(95%, 540px);
+        margin: auto;
+        padding-bottom: 25px;
+      }
+
+      .scoreboard {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 12px;
+        background: #15152c;
+        border: 1px solid #3434ff;
+        border-radius: 8px;
+        font-weight: bold;
+      }
+
+      canvas {
+        display: block;
+        width: min(100%, 480px);
+        height: auto;
+        margin: 15px auto;
+        background: black;
+        border: 3px solid #3333ff;
+        border-radius: 5px;
+      }
+
+      .controls {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      button,
+      select {
+        background: #ffe600;
+        color: #080817;
+        border: none;
+        border-radius: 6px;
+        padding: 11px 17px;
+        font-weight: bold;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: orange;
+      }
+
+      select {
+        background: white;
+      }
+
+      #message {
+        color: yellow;
+        min-height: 24px;
+        margin: 12px;
+        font-weight: bold;
+      }
+
+      .instructions {
+        color: #aaa;
+        font-size: 13px;
+        line-height: 1.7;
+      }
+
+      .overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.88);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 5;
+        padding: 15px;
+      }
+
+      .menu {
+        background: #15152c;
+        border: 2px solid #3434ff;
+        border-radius: 15px;
+        padding: 30px;
+        width: min(100%, 380px);
+        box-shadow: 0 0 30px #2222ff55;
+      }
+
+      .menu h2 {
+        color: yellow;
+        font-size: 30px;
+      }
+
+      .menu p {
+        color: #bbb;
+      }
+
+      .menu select {
+        width: 100%;
+        margin: 15px 0;
+      }
+
+      .menu button {
+        width: 100%;
+        margin: 6px 0;
+      }
+
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h1>PAC-MAN</h1>
+
+    <div class="game">
+      <div class="scoreboard">
+        <span>Score: <span id="score">0</span></span>
+        <span>Lives: <span id="lives">3</span></span>
+        <span>Level: <span id="level">1</span></span>
+        <span>Best: <span id="best">0</span></span>
+      </div>
+
+      <canvas id="gameCanvas" width="480" height="480"></canvas>
+
+      <div id="message">Ready to play?</div>
+
+      <div class="controls">
+        <button onclick="togglePause()">⏸ Pause</button>
+        <button onclick="restartGame()">↻ Restart</button>
+        <button onclick="toggleSound()" id="soundBtn">🔊 Sound ON</button>
+      </div>
+
+      <p class="instructions">
+        Arrow keys = Move Pac-Man<br />
+        P = Pause / Resume<br />
+        Collect dots and avoid the ghosts!
+      </p>
+    </div>
+
+    <!-- MAIN MENU -->
+
+    <div class="overlay" id="menu">
+      <div class="menu">
+        <h2>👾 PAC-MAN</h2>
+
+        <p>Welcome to the arcade!</p>
+
+        <label for="difficulty">Choose difficulty:</label>
+
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+
+        <button onclick="startGame()">START GAME</button>
+
+        <p>Collect dots. Escape ghosts. Beat your high score!</p>
+      </div>
+    </div>
+
+    <script>
+      // 1. GAME SETUP
+
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const tile = 32;
+      const size = 15;
+
+      const originalMap = [
+        "###############",
+        "#.............#",
+        "#.###.###.###.#",
+        "#o#.........#o#",
+        "#.#.##.#.##.#.#",
+        "#.............#",
+        "###.#.###.#.###",
+        "#...#.....#...#",
+        "#.#.#.###.#.#.#",
+        "#.............#",
+        "#.###.###.###.#",
+        "#.............#",
+        "#.###.#.#.###.#",
+        "#o....#......o#",
+        "###############",
+      ];
+
+      let map;
+      let pacman;
+      let ghosts;
+      let score = 0;
+      let lives = 3;
+      let level = 1;
+      let powerTime = 0;
+      let fruit = null;
+      let fruitTimer = 0;
+
+      let gameRunning = false;
+      let paused = false;
+      let soundOn = true;
+      let gameTimer;
+
+      let direction = "right";
+      let nextDirection = "right";
+
+      let difficulty = "medium";
+      let best = Number(localStorage.getItem("pacmanBest")) || 0;
+
+      document.getElementById("best").textContent = best;
+
+      const directions = {
+        up: { x: 0, y: -1 },
+        down: { x: 0, y: 1 },
+        left: { x: -1, y: 0 },
+        right: { x: 1, y: 0 },
+      };
+
+      const ghostColors = ["#ff3030", "#ff80c0", "#00dfff", "#ff9900"];
+
+      // 2. SOUND EFFECTS
+
+      function playSound(frequency = 400, duration = 0.08) {
+        if (!soundOn) return;
+
+        try {
+          const audio = new AudioContext();
+          const oscillator = audio.createOscillator();
+          const volume = audio.createGain();
+
+          oscillator.connect(volume);
+          volume.connect(audio.destination);
+
+          oscillator.frequency.value = frequency;
+          volume.gain.value = 0.04;
+
+          oscillator.start();
+
+          volume.gain.exponentialRampToValueAtTime(
+            0.001,
+            audio.currentTime + duration,
+          );
+
+          oscillator.stop(audio.currentTime + duration);
+
+          oscillator.onended = () => audio.close();
+        } catch (error) {}
+      }
+
+      function toggleSound() {
+        soundOn = !soundOn;
+
+        document.getElementById("soundBtn").textContent = soundOn
+          ? "🔊 Sound ON"
+          : "🔇 Sound OFF";
+      }
+
+      // 3. RESET POSITIONS
+
+      function resetPositions() {
+        pacman = {
+          x: 1,
+          y: 1,
+        };
+
+        ghosts = [
+          { x: 5, y: 7, color: ghostColors[0] },
+          { x: 6, y: 7, color: ghostColors[1] },
+          { x: 8, y: 7, color: ghostColors[2] },
+          { x: 9, y: 7, color: ghostColors[3] },
+        ];
+
+        direction = "right";
+        nextDirection = "right";
+      }
+
+      function resetMap() {
+        map = originalMap.map((row) => row.split(""));
+
+        fruit = null;
+        fruitTimer = 0;
+      }
+
+      // 4. START GAME
+
+      function startGame() {
+        difficulty = document.getElementById("difficulty").value;
+
+        score = 0;
+        lives = 3;
+        level = 1;
+        powerTime = 0;
+
+        resetMap();
+        resetPositions();
+
+        paused = false;
+        gameRunning = true;
+
+        document.getElementById("menu").classList.add("hidden");
+
+        document.getElementById("message").textContent =
+          "Collect all the dots!";
+
+        clearInterval(gameTimer);
+
+        gameTimer = setInterval(gameLoop, 120);
+
+        updateScore();
+        draw();
+      }
+
+      // 5. RESTART
+
+      function restartGame() {
+        if (
+          !gameRunning &&
+          document.getElementById("menu").classList.contains("hidden")
+        ) {
+          document.getElementById("menu").classList.remove("hidden");
+        }
+
+        clearInterval(gameTimer);
+
+        gameRunning = false;
+        paused = false;
+
+        document.getElementById("menu").classList.remove("hidden");
+        draw();
+      }
+
+      // 6. PAUSE GAME
+
+      function togglePause() {
+        if (!gameRunning) return;
+
+        paused = !paused;
+
+        document.getElementById("message").textContent = paused
+          ? "GAME PAUSED"
+          : "Keep playing!";
+
+        draw();
+      }
+
+      // 7. KEYBOARD CONTROLS
+
+      document.addEventListener("keydown", function (event) {
+        const keys = {
+          ArrowUp: "up",
+          ArrowDown: "down",
+          ArrowLeft: "left",
+          ArrowRight: "right",
+        };
+
+        if (keys[event.key]) {
+          event.preventDefault();
+
+          nextDirection = keys[event.key];
+        }
+
+        if (event.key.toLowerCase() === "p") {
+          togglePause();
+        }
+
+        if (event.key === "Enter" && !gameRunning) {
+          startGame();
+        }
+      });
+
+      // 8. WALL DETECTION
+
+      function isWall(x, y) {
+        return x < 0 || y < 0 || x >= size || y >= size || map[y][x] === "#";
+      }
+
+      // 9. PAC-MAN MOVEMENT
+
+      function movePacman() {
+        let move = directions[nextDirection];
+
+        if (!isWall(pacman.x + move.x, pacman.y + move.y)) {
+          direction = nextDirection;
+        }
+
+        move = directions[direction];
+
+        const newX = pacman.x + move.x;
+        const newY = pacman.y + move.y;
+
+        if (!isWall(newX, newY)) {
+          pacman.x = newX;
+          pacman.y = newY;
+        }
+
+        // Normal dots
+
+        if (map[pacman.y][pacman.x] === ".") {
+          map[pacman.y][pacman.x] = " ";
+
+          score += 10;
+
+          playSound(500, 0.04);
+        }
+
+        // Power pellets
+
+        if (map[pacman.y][pacman.x] === "o") {
+          map[pacman.y][pacman.x] = " ";
+
+          score += 50;
+          powerTime = 55;
+
+          playSound(700, 0.2);
+        }
+
+        // Bonus fruit
+
+        if (fruit && pacman.x === fruit.x && pacman.y === fruit.y) {
+          score += 100;
+
+          fruit = null;
+
+          playSound(900, 0.2);
+        }
+      }
+
+      // 10. GHOST MOVEMENT
+
+      function moveGhosts() {
+        let chance = {
+          easy: 0.4,
+          medium: 0.65,
+          hard: 0.9,
+        }[difficulty];
+
+        ghosts.forEach((ghost) => {
+          if (Math.random() > chance) return;
+
+          let possibleMoves = Object.keys(directions);
+
+          possibleMoves = possibleMoves.filter((dir) => {
+            const move = directions[dir];
+
+            return !isWall(ghost.x + move.x, ghost.y + move.y);
+          });
+
+          if (possibleMoves.length === 0) return;
+
+          possibleMoves.sort((a, b) => {
+            const da = directions[a];
+            const db = directions[b];
+
+            const distanceA =
+              Math.abs(ghost.x + da.x - pacman.x) +
+              Math.abs(ghost.y + da.y - pacman.y);
+
+            const distanceB =
+              Math.abs(ghost.x + db.x - pacman.x) +
+              Math.abs(ghost.y + db.y - pacman.y);
+
+            return distanceA - distanceB;
+          });
+
+          let chosen;
+
+          if (Math.random() < 0.75) {
+            chosen = possibleMoves[0];
+          } else {
+            chosen =
+              possibleMoves[Math.floor(Math.random() * possibleMoves.length)];
+          }
+
+          const move = directions[chosen];
+
+          ghost.x += move.x;
+          ghost.y += move.y;
+        });
+      }
+
+      // 11. GHOST COLLISIONS
+
+      function checkCollisions() {
+        for (const ghost of ghosts) {
+          if (ghost.x === pacman.x && ghost.y === pacman.y) {
+            if (powerTime > 0) {
+              score += 200;
+
+              ghost.x = 7;
+              ghost.y = 7;
+
+              playSound(800, 0.2);
+            } else {
+              lives--;
+
+              playSound(150, 0.4);
+
+              if (lives <= 0) {
+                endGame(false);
+                return;
+              }
+
+              resetPositions();
+
+              document.getElementById("message").textContent =
+                "Watch out! You lost a life!";
+
+              return;
+            }
+          }
+        }
+      }
+
+      // 12. BONUS FRUIT
+
+      function manageFruit() {
+        fruitTimer++;
+
+        if (!fruit && fruitTimer > 100) {
+          fruit = {
+            x: 7,
+            y: 5,
+          };
+
+          fruitTimer = 0;
+        }
+
+        if (fruit && fruitTimer > 35) {
+          fruit = null;
+          fruitTimer = 0;
+        }
+      }
+
+      // 13. LEVEL SYSTEM
+
+      function checkLevel() {
+        let remaining = 0;
+
+        map.forEach((row) => {
+          row.forEach((cell) => {
+            if (cell === "." || cell === "o") {
+              remaining++;
+            }
+          });
+        });
+
+        if (remaining === 0) {
+          level++;
+
+          score += 500;
+
+          resetMap();
+          resetPositions();
+
+          powerTime = 0;
+
+          document.getElementById("message").textContent =
+            "LEVEL " + level + "! Bonus 500 points!";
+
+          playSound(1000, 0.4);
+        }
+      }
+
+      // 14. GAME OVER / WIN
+
+      function endGame(won) {
+        gameRunning = false;
+
+        clearInterval(gameTimer);
+
+        if (score > best) {
+          best = score;
+
+          localStorage.setItem("pacmanBest", best);
+        }
+
+        document.getElementById("message").textContent = won
+          ? "YOU WIN! 🎉"
+          : "GAME OVER!";
+
+        draw();
+
+        updateScore();
+
+        setTimeout(() => {
+          document.getElementById("menu").classList.remove("hidden");
+
+          document.querySelector(".menu h2").textContent = won
+            ? "YOU WON!"
+            : "GAME OVER!";
+        }, 800);
+      }
+
+      // 15. UPDATE SCORE
+
+      function updateScore() {
+        document.getElementById("score").textContent = score;
+        document.getElementById("lives").textContent = lives;
+        document.getElementById("level").textContent = level;
+        document.getElementById("best").textContent = best;
+      }
+
+      // 16. DRAW GAME
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const px = x * tile;
+            const py = y * tile;
+
+            if (map[y][x] === "#") {
+              ctx.fillStyle = "#1515a8";
+              ctx.fillRect(px, py, tile, tile);
+
+              ctx.strokeStyle = "#5555ff";
+              ctx.strokeRect(px + 2, py + 2, tile - 4, tile - 4);
+            }
+
+            if (map[y][x] === ".") {
+              ctx.fillStyle = "#ffe6b0";
+
+              ctx.beginPath();
+              ctx.arc(px + 16, py + 16, 3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            if (map[y][x] === "o") {
+              ctx.fillStyle = "white";
+
+              ctx.beginPath();
+              ctx.arc(px + 16, py + 16, 8, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        // Draw fruit
+
+        if (fruit) {
+          ctx.font = "25px Arial";
+          ctx.fillText("🍒", fruit.x * tile + 3, fruit.y * tile + 25);
+        }
+
+        // Draw Pac-Man
+
+        ctx.fillStyle = "yellow";
+
+        const px = pacman.x * tile + 16;
+        const py = pacman.y * tile + 16;
+
+        const angles = {
+          right: 0,
+          down: Math.PI / 2,
+          left: Math.PI,
+          up: -Math.PI / 2,
+        };
+
+        ctx.beginPath();
+
+        ctx.moveTo(px, py);
+
+        ctx.arc(
+          px,
+          py,
+          13,
+          angles[direction] + 0.35,
+          angles[direction] + Math.PI * 2 - 0.35,
+        );
+
+        ctx.closePath();
+        ctx.fill();
+
+        // Draw ghosts
+
+        ghosts.forEach((ghost) => {
+          const gx = ghost.x * tile + 16;
+          const gy = ghost.y * tile + 16;
+
+          ctx.fillStyle = powerTime > 0 ? "#3333ff" : ghost.color;
+
+          ctx.beginPath();
+          ctx.arc(gx, gy, 13, Math.PI, 0);
+          ctx.lineTo(gx + 13, gy + 13);
+          ctx.lineTo(gx + 6, gy + 8);
+          ctx.lineTo(gx, gy + 13);
+          ctx.lineTo(gx - 6, gy + 8);
+          ctx.lineTo(gx - 13, gy + 13);
+          ctx.closePath();
+          ctx.fill();
+
+          // Ghost eyes
+
+          ctx.fillStyle = "white";
+
+          ctx.beginPath();
+          ctx.arc(gx - 5, gy - 2, 4, 0, Math.PI * 2);
+          ctx.arc(gx + 5, gy - 2, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#111";
+
+          ctx.beginPath();
+          ctx.arc(gx - 5, gy - 2, 2, 0, Math.PI * 2);
+          ctx.arc(gx + 5, gy - 2, 2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        if (paused) {
+          ctx.fillStyle = "rgba(0,0,0,0.7)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          ctx.fillStyle = "yellow";
+          ctx.font = "bold 35px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText("PAUSED", 240, 250);
+          ctx.textAlign = "left";
+        }
+      }
+
+      // 17. MAIN GAME LOOP
+
+      function gameLoop() {
+        if (!gameRunning || paused) return;
+
+        movePacman();
+
+        moveGhosts();
+
+        if (powerTime > 0) {
+          powerTime--;
+        }
+
+        manageFruit();
+
+        checkCollisions();
+
+        if (!gameRunning) return;
+
+        checkLevel();
+
+        updateScore();
+
+        draw();
+      }
+    </script>
+  </body>
+</html>
